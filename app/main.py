@@ -56,6 +56,34 @@ def load_skills():
         skills.append({"name": name, "description": description})
     return skills 
 
+
+def resolve_skill_invoke(prompt, available_skills):
+    skill_names = {s["name"] for s in available_skills}
+
+    tokens = prompt.split()
+
+    invoked_skills = []
+    i = 0
+
+    while i < len(tokens):
+        token = tokens[i]
+        if token.startswith("/"):
+            skill_name = token[1:]
+            if skill_name in skill_names:
+                invoked_skills.append(skill_name)
+                i += 1
+                continue
+        i += 1
+
+    if not invoked_skills:
+        return [], prompt
+
+    arguments = " ".join(tokens[i:])
+
+    return invoked_skills, arguments
+
+
+    
 def substitute_args(skill_body, arguments):
 
     args = arguments.split()
@@ -85,12 +113,13 @@ def main():
 
     system_message = {"role": "system", "content": f"You are a helpful assistant that can deploy services. You have access to the following skills:\n{skills_desc}"}
 
-    invoked_skill, arguments = get_skill(args.p)
+    invoked_skill, arguments = resolve_skill_invoke(args.p, available_skills)
 
     if invoked_skill:
-        skill_body = load_skill_body(invoked_skill)
-        skill_body = substitute_args(skill_body, arguments)
-        user_messages = {"role": "user", "content": f"You have been invoked to run the {invoked_skill} skill. Here is the skill description:\n{skill_body}\n\nThe user has provided the following input:\n{args.p}"}
+        for skill in invoked_skill:
+            skill_body = load_skill_body(skill)
+            skill_body = substitute_args(skill_body, arguments)
+            user_messages = {"role": "user", "content": f"You have been invoked to run the {skill} skill. Here is the skill description:\n{skill_body}\n\nThe user has provided the following input:\n{args.p}"}
 
     else:
         user_messages = {"role": "user", "content": args.p}
