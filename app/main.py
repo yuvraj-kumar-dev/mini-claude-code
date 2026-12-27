@@ -7,10 +7,10 @@ from pathlib import Path
 
 from openai import OpenAI
 
-API_KEY = os.getenv("OPENROUTER_API_KEY")
-BASE_URL = os.getenv("OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1")
+API_KEY = os.getenv("GEMINI_API_KEY")
+BASE_URL = os.getenv("GEMINI_BASE_URL", default="https://generativelanguage.googleapis.com/v1beta/openai/")
 
-MODEL = os.getenv("OPENROUTER_MODEL", default="anthropic/claude-haiku-4.5")
+MODEL = os.getenv("GEMINI_MODEL", default="gemini-flash-latest")
 
 BASE_DIR = Path.cwd()
 SKILLS_DIR = BASE_DIR / ".claude" / "skills"
@@ -103,7 +103,7 @@ def main():
     args = p.parse_args()
 
     if not API_KEY:
-        raise RuntimeError("OPENROUTER_API_KEY is not set. CodeCrafters sets it when you run `codecrafters test` or `codecrafters submit`. To run your program directly, set it to your own OpenRouter key.")
+        raise RuntimeError("GEMINI_API_KEY is not set. Put it in app/.env or export it in your shell.")
 
     client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
 
@@ -192,8 +192,6 @@ def main():
         if not chat.choices or len(chat.choices) == 0:
             raise RuntimeError("no choices in response")
 
-        # You can use print statements as follows for debugging, they'll be visible when running tests.
-        print("Logs from your program will appear here!", file=sys.stderr)
 
         response = chat.choices[0].message
         response_message = chat.choices[0].message
@@ -201,16 +199,22 @@ def main():
         message_dict = {"role": response_message.role, "content": response_message.content}
 
         if hasattr(response_message, "tool_calls") and response_message.tool_calls:
-            message_dict["tool_calls"] = [
-                {   "id": tool_call.id,
+            message_dict["tool_calls"] = []
+            for tool_call in response_message.tool_calls:
+                tc = {
+                    "id": tool_call.id,
                     "type": tool_call.type,
                     "function": {
                         "name": tool_call.function.name,
                         "arguments": tool_call.function.arguments
                     }
                 }
-                for tool_call in response_message.tool_calls
-            ]
+                # Gemini 3 puts a thought_signature in a non-standard `extra_content`
+                # field; it MUST be echoed back or the next request returns a 400.
+                extra = (tool_call.model_extra or {}).get("extra_content")
+                if extra:
+                    tc["extra_content"] = extra
+                message_dict["tool_calls"].append(tc)
 
         messages.append(message_dict)
         if not message_dict.get("tool_calls"):
